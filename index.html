@@ -251,23 +251,38 @@ function plan(){
 
 /* sound */
 let ac=null;
-// マナーモードでも鳴らす：音声を「メディア再生」として扱わせる
-let keepAlive=null;
-function silentWav(){const n=8000,b=new ArrayBuffer(44+n),v=new DataView(b),w=(o,s)=>{for(let i=0;i<s.length;i++)v.setUint8(o+i,s.charCodeAt(i))};
-  w(0,'RIFF');v.setUint32(4,36+n,true);w(8,'WAVE');w(12,'fmt ');v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true);
-  v.setUint32(24,8000,true);v.setUint32(28,8000,true);v.setUint16(32,1,true);v.setUint16(34,8,true);w(36,'data');v.setUint32(40,n,true);
-  for(let i=0;i<n;i++)v.setUint8(44+i,128);return URL.createObjectURL(new Blob([b],{type:'audio/wav'}))}
+// 新しいiOS対策：音を先に音声ファイル(WAV)にしておき、<audio>で再生する
+function wavUrl(samples,sr){const n=samples.length,b=new ArrayBuffer(44+n*2),v=new DataView(b),w=(o,t)=>{for(let i=0;i<t.length;i++)v.setUint8(o+i,t.charCodeAt(i))};
+  w(0,'RIFF');v.setUint32(4,36+n*2,true);w(8,'WAVE');w(12,'fmt ');v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true);
+  v.setUint32(24,sr,true);v.setUint32(28,sr*2,true);v.setUint16(32,2,true);v.setUint16(34,16,true);w(36,'data');v.setUint32(40,n*2,true);
+  for(let i=0;i<n;i++){const x=Math.max(-1,Math.min(1,samples[i]));v.setInt16(44+i*2,x<0?x*32768:x*32767,true)}
+  return URL.createObjectURL(new Blob([b],{type:'audio/wav'}))}
+const SILENT=wavUrl(new Float32Array(2205),22050);
+const CLIPS={},pool=[];let pi=0;
 function initAudio(){
   try{if(navigator.audioSession)navigator.audioSession.type='playback'}catch(e){}
-  try{if(!keepAlive){keepAlive=new Audio(silentWav());keepAlive.loop=true;keepAlive.setAttribute('playsinline','')}
-    const p=keepAlive.play();if(p&&p.catch)p.catch(()=>{})}catch(e){}
-  try{if(!ac){ac=new (window.AudioContext||window.webkitAudioContext)();
-      const comp=ac.createDynamicsCompressor();comp.threshold.value=-12;comp.knee.value=6;comp.ratio.value=12;comp.attack.value=.002;comp.release.value=.15;
-      out=ac.createGain();out.gain.value=1.4;out.connect(comp).connect(ac.destination)}
-    if(ac.state==='suspended')ac.resume()}catch(e){}
+  if(!pool.length){for(let i=0;i<4;i++){const a=new Audio();a.setAttribute('playsinline','');a.preload='auto';a.src=SILENT;
+    try{const p=a.play();if(p&&p.then)p.then(()=>a.pause()).catch(()=>{})}catch(e){}pool.push(a)}}
+  if(!clipsReady){try{ac=ac||new (window.AudioContext||window.webkitAudioContext)();makeOut(ac);if(ac.state==='suspended')ac.resume()}catch(e){}}
 }
-let out=null;
-function releaseAudio(){try{keepAlive&&keepAlive.pause()}catch(e){}}
+function makeOut(c){if(out&&out.context===c)return;const comp=c.createDynamicsCompressor();comp.threshold.value=-12;comp.knee.value=6;comp.ratio.value=12;comp.attack.value=.002;comp.release.value=.15;
+  out=c.createGain();out.gain.value=1.4;out.connect(comp).connect(c.destination)}
+let out=null,clipsReady=false;
+function releaseAudio(){}
+function playClip(name,fallback){
+  const u=CLIPS[name];
+  if(u&&pool.length){const a=pool[pi++%pool.length];
+    try{a.pause();a.src=u;a.currentTime=0;const p=a.play();if(p&&p.catch)p.catch(()=>{initAudio();fallback&&fallback()});return}catch(e){}}
+  initAudio();fallback&&fallback();
+}
+function renderClip(fn,dur){
+  const Off=window.OfflineAudioContext||window.webkitOfflineAudioContext;if(!Off)return Promise.reject();
+  const sr=44100,oc=new Off(1,Math.ceil(sr*dur),sr),sa=ac,so=out,sn=noiseBuf;
+  ac=oc;out=null;noiseBuf=null;makeOut(oc);
+  try{fn()}finally{ac=sa;out=so;noiseBuf=sn}
+  return new Promise((res,rej)=>{oc.oncomplete=e=>res(e.renderedBuffer);const p=oc.startRendering();if(p&&p.then)p.then(res,rej)})
+    .then(buf=>wavUrl(buf.getChannelData(0),sr));
+}
 function tone(f,d,len,vol=.25,type='square'){if(!ac)return;const t=ac.currentTime+d,o=ac.createOscillator(),g=ac.createGain();o.type=type;o.frequency.value=f;
   g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(vol,t+.008);g.gain.setValueAtTime(vol,t+len-.02);g.gain.linearRampToValueAtTime(0,t+len);o.connect(g).connect(out);o.start(t);o.stop(t+len+.02)}
 function env(t,len,vol,atk=.01,rel=.04){const g=ac.createGain();g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(vol,t+atk);g.gain.setValueAtTime(vol,t+Math.max(atk,len-rel));g.gain.linearRampToValueAtTime(0,t+len);g.connect(out);return g}
@@ -290,22 +305,30 @@ function bell(d){if(!ac)return;const t=ac.currentTime+d;
 // ホーン：応援で使うエアホーン風
 function horn(d,len){if(!ac)return;const t=ac.currentTime+d,g=env(t,len,.5,.02,.06),lp=ac.createBiquadFilter();lp.type='lowpass';lp.frequency.value=5200;lp.connect(g);
   [523,659,784].forEach((f,i)=>{const o=ac.createOscillator();o.type='sawtooth';o.frequency.setValueAtTime(f*.94,t);o.frequency.linearRampToValueAtTime(f,t+.06);o.detune.value=(i-1)*6;o.connect(lp);o.start(t);o.stop(t+len+.05)})}
-const SOUNDS={
+const RAW={
   whistle:{name:'笛',work:()=>whistle(0,.9),rest:()=>{whistle(0,.22);whistle(.32,.22)}},
   beep:{name:'電子音',work:()=>tone(2093,0,.7,.55),rest:()=>{tone(1568,0,.16,.55);tone(2093,.22,.3,.55)}},
   buzzer:{name:'ブザー',work:()=>buzzer(0,1),rest:()=>{buzzer(0,.25);buzzer(.35,.25)}},
   bell:{name:'ゴング',work:()=>bell(0),rest:()=>{bell(0);bell(.28);bell(.56)}},
   horn:{name:'ホーン',work:()=>horn(0,1),rest:()=>{horn(0,.28);horn(.4,.28)}},
-  voice:{name:'声のみ',work:()=>say('スタート',true),rest:()=>say('休憩',true)},
 };
+const SOUNDS={};
+Object.keys(RAW).forEach(k=>{SOUNDS[k]={name:RAW[k].name,work:()=>playClip(k+'.work',RAW[k].work),rest:()=>playClip(k+'.rest',RAW[k].rest)}});
+SOUNDS.voice={name:'声のみ',work:()=>say('スタート',true),rest:()=>say('休憩',true)};
 let soundKey='whistle';
-const SND={
+const SNDRAW={
   tick:()=>tone(1568,0,.09,.45),
   work:()=>tone(1500,0,.6,.3),
   rest:()=>{tone(1200,0,.15);tone(800,.18,.3)},
   half:()=>{tone(1760,0,.08,.3);tone(1760,.14,.08,.3)},
   done:()=>[1047,1319,1568,2093].forEach((f,i)=>tone(f,i*.17,i===3?.6:.14,.45)),
 };
+const SND={};Object.keys(SNDRAW).forEach(k=>SND[k]=()=>playClip('snd.'+k,SNDRAW[k]));
+// ページを開いたときに全部の音をWAVにしておく
+(async()=>{try{
+  for(const k of Object.keys(RAW)){CLIPS[k+'.work']=await renderClip(RAW[k].work,k==='bell'?2.6:1.6);CLIPS[k+'.rest']=await renderClip(RAW[k].rest,k==='bell'?3.2:1.6)}
+  for(const k of Object.keys(SNDRAW))CLIPS['snd.'+k]=await renderClip(SNDRAW[k],1.4);
+  clipsReady=true}catch(e){}})();
 function say(text,force){if(!force&&!$('optVoice').checked)return;try{const u=new SpeechSynthesisUtterance(text);u.lang='ja-JP';u.rate=1.1;speechSynthesis.cancel();speechSynthesis.speak(u)}catch(e){}}
 
 /* run */
