@@ -179,7 +179,7 @@ h1{font:900 22px var(--f-body);margin:0;letter-spacing:.02em}
 </section>
 
 <script>
-const APP_VERSION='v11';
+const APP_VERSION='v12';
 // 開いた時点では音に関することを何もしない（音楽が止まらないように）
 const $=id=>document.getElementById(id);
 const store={get(k){try{return JSON.parse(localStorage.getItem(k))}catch(e){return null}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
@@ -298,13 +298,17 @@ function playClip(name,fallback,waited){
     try{a.pause();a.src=u;a.currentTime=0;const p=a.play();if(p&&p.catch)p.catch(()=>{initAudio();fallback&&fallback()});return}catch(e){}}
   initAudio();fallback&&fallback();
 }
+// 音を大きくする：やわらかく音を詰めて（サチュレーション）、最大音量ぎりぎりまで持ち上げる
+const LOUD=3.2;
+function loudify(d){let pk=0;for(let i=0;i<d.length;i++)pk=Math.max(pk,Math.abs(d[i]));if(!pk)return;
+  const n=Math.tanh(LOUD);for(let i=0;i<d.length;i++)d[i]=Math.tanh(LOUD*d[i]/pk)/n*0.98}
 function renderClip(fn,dur){
   const Off=window.OfflineAudioContext||window.webkitOfflineAudioContext;if(!Off)return Promise.reject();
   const sr=44100,oc=new Off(1,Math.ceil(sr*dur),sr),sa=ac,so=out,sn=noiseBuf;
   ac=oc;out=null;noiseBuf=null;makeOut(oc);
   try{fn()}finally{ac=sa;out=so;noiseBuf=sn}
   return new Promise((res,rej)=>{oc.oncomplete=e=>res(e.renderedBuffer);const p=oc.startRendering();if(p&&p.then)p.then(res,rej)})
-    .then(buf=>({url:wavUrl(buf.getChannelData(0),sr),buf}));
+    .then(buf=>{loudify(buf.getChannelData(0));return {url:wavUrl(buf.getChannelData(0),sr),buf}});
 }
 function tone(f,d,len,vol=.25,type='square'){if(!ac)return;const t=ac.currentTime+d,o=ac.createOscillator(),g=ac.createGain();o.type=type;o.frequency.value=f;
   g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(vol,t+.008);g.gain.setValueAtTime(vol,t+len-.02);g.gain.linearRampToValueAtTime(0,t+len);o.connect(g).connect(out);o.start(t);o.stop(t+len+.02)}
@@ -320,7 +324,7 @@ function whistle(d,len){if(!ac)return;const t=ac.currentTime+d,g=env(t,len,.75,.
   lfo.start(t);lfo.stop(t+len+.05)}
 // ブザー：会場のブザーを高めに（明るめ）
 function buzzer(d,len){if(!ac)return;const t=ac.currentTime+d,g=env(t,len,.32,.005,.03);
-  [[440,'square'],[443,'sawtooth'],[880,'square'],[1320,'sine']].forEach(([f,ty])=>{const o=ac.createOscillator();o.type=ty;o.frequency.value=f;o.connect(g);o.start(t);o.stop(t+len+.05)})}
+  [[440,'square'],[443,'sawtooth'],[880,'square'],[1320,'sine'],[2640,'square']].forEach(([f,ty])=>{const o=ac.createOscillator();o.type=ty;o.frequency.value=f;o.connect(g);o.start(t);o.stop(t+len+.05)})}
 // ゴング：ボクシングのベルのような金属音
 function bell(d){if(!ac)return;const t=ac.currentTime+d;
   [[1,.5,2.2],[2.76,.32,1.4],[5.4,.22,.9],[8.93,.12,.5]].forEach(([r,v,dec])=>{const o=ac.createOscillator(),g=ac.createGain();o.type='sine';o.frequency.value=1250*r;
