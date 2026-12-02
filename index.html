@@ -82,6 +82,7 @@ h1{font:900 22px var(--f-body);margin:0;letter-spacing:.02em}
 .almcol button{width:72px;height:48px;border-radius:12px;border:1px solid var(--line);background:var(--bg);color:var(--ink);font:700 24px var(--f-body);cursor:pointer;-webkit-user-select:none;user-select:none}
 .almcol button:active{transform:scale(.95)}
 .acolon{font:700 72px/1 var(--f-num);color:var(--muted);padding-bottom:22px}
+.mixnote{margin:0 0 10px;font-size:12px;line-height:1.7;color:var(--muted)}
 .go.alm{background:var(--alarm)}
 .go:disabled{opacity:.4}
 .go{font:900 20px var(--f-body);letter-spacing:.1em;color:#fff;background:var(--work);border:0;border-radius:18px;padding:20px 0;cursor:pointer}
@@ -154,6 +155,10 @@ h1{font:900 22px var(--f-body);margin:0;letter-spacing:.02em}
     </div>
     <button class="go alm" id="aGo">スタート</button>
   </div>
+  <div class="opts">
+    <label class="opt" for="optMix">音楽アプリと一緒に使う<input type="checkbox" id="optMix" checked></label>
+    <p class="mixnote" id="mixNote">音楽を止めずに合図を重ねて鳴らします。この設定がオンのときは、マナーモード（消音）だとタイマーの音が鳴りません。</p>
+  </div>
 </section>
 
 <section id="run" hidden>
@@ -220,8 +225,11 @@ function buildSetup(){
   });
   const o=store.get('bt.opts')||{};if('voice' in o)$('optVoice').checked=o.voice;if('half' in o)$('optHalf').checked=o.half;
   if(o.sound&&SOUNDS[o.sound])soundKey=o.sound;
-  const saveOpts=()=>store.set('bt.opts',{voice:$('optVoice').checked,half:$('optHalf').checked,sound:soundKey});
+  if('mix' in o)$('optMix').checked=o.mix;
+  const saveOpts=()=>store.set('bt.opts',{voice:$('optVoice').checked,half:$('optHalf').checked,mix:$('optMix').checked,sound:soundKey});
   ['optVoice','optHalf'].forEach(id=>$(id).onchange=saveOpts);
+  const mixNote=()=>{$('mixNote').textContent=$('optMix').checked?'音楽を止めずに合図を重ねて鳴らします。この設定がオンのときは、マナーモード（消音）だとタイマーの音が鳴りません。':'タイマーの音を優先します。マナーモードでも鳴りますが、スタートすると音楽アプリは止まります。'};
+  $('optMix').onchange=()=>{saveOpts();setSession();mixNote()};mixNote();setSession();
   $('sounds').innerHTML=Object.entries(SOUNDS).map(([k,v])=>`<button type="button" role="radio" data-k="${k}">${v.name}</button>`).join('');
   const mark=()=>$('sounds').querySelectorAll('button').forEach(b=>b.setAttribute('aria-checked',b.dataset.k===soundKey));
   $('sounds').querySelectorAll('button').forEach(b=>b.onclick=()=>{soundKey=b.dataset.k;mark();saveOpts();initAudio();SOUNDS[soundKey].work()});
@@ -259,8 +267,11 @@ function wavUrl(samples,sr){const n=samples.length,b=new ArrayBuffer(44+n*2),v=n
   return URL.createObjectURL(new Blob([b],{type:'audio/wav'}))}
 const SILENT=wavUrl(new Float32Array(2205),22050);
 const CLIPS={},pool=[];let pi=0;
+// 音楽アプリと一緒に使う：ambient＝ほかのアプリの音と混ぜる／playback＝ほかの音を止めて優先（マナーモードでも鳴る）
+function mixOn(){const el=document.getElementById('optMix');return el?el.checked:true}
+function setSession(){try{if(navigator.audioSession)navigator.audioSession.type=mixOn()?'ambient':'playback'}catch(e){}}
 function initAudio(){
-  try{if(navigator.audioSession)navigator.audioSession.type='playback'}catch(e){}
+  setSession();
   if(!pool.length){for(let i=0;i<4;i++){const a=new Audio();a.setAttribute('playsinline','');a.preload='auto';a.src=SILENT;
     try{const p=a.play();if(p&&p.then)p.then(()=>a.pause()).catch(()=>{})}catch(e){}pool.push(a)}}
   if(!clipsReady){try{ac=ac||new (window.AudioContext||window.webkitAudioContext)();makeOut(ac);if(ac.state==='suspended')ac.resume()}catch(e){}}
