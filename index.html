@@ -182,9 +182,8 @@ h1{font:900 22px var(--f-body);margin:0;letter-spacing:.02em}
 </section>
 
 <script>
-const APP_VERSION='v8';
-(function(){let mix=true;try{const o=JSON.parse(localStorage.getItem('bt.opts'));if(o&&'mix' in o)mix=o.mix}catch(e){}
-  try{if(navigator.audioSession)navigator.audioSession.type=mix?'ambient':'playback'}catch(e){}})();
+const APP_VERSION='v9';
+// 開いた時点では音に関することを何もしない（音楽が止まらないように）
 const $=id=>document.getElementById(id);
 const store={get(k){try{return JSON.parse(localStorage.getItem(k))}catch(e){return null}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
 
@@ -234,7 +233,7 @@ function buildSetup(){
   const saveOpts=()=>store.set('bt.opts',{voice:$('optVoice').checked,half:$('optHalf').checked,mix:$('optMix').checked,sound:soundKey});
   ['optVoice','optHalf'].forEach(id=>$(id).onchange=saveOpts);
   const mixNote=()=>{$('mixNote').textContent=$('optMix').checked?'音楽を止めずに合図を重ねて鳴らします。この設定がオンのときは、マナーモード（消音）だとタイマーの音が鳴りません。':'タイマーの音を優先します。マナーモードでも鳴りますが、スタートすると音楽アプリは止まります。'};
-  $('optMix').onchange=()=>{saveOpts();setSession();mixNote();showAudioState()};mixNote();setSession();
+  $('optMix').onchange=()=>{saveOpts();setSession();mixNote();showAudioState()};mixNote();
   $('sounds').innerHTML=Object.entries(SOUNDS).map(([k,v])=>`<button type="button" role="radio" data-k="${k}">${v.name}</button>`).join('');
   const mark=()=>$('sounds').querySelectorAll('button').forEach(b=>b.setAttribute('aria-checked',b.dataset.k===soundKey));
   $('sounds').querySelectorAll('button').forEach(b=>b.onclick=()=>{soundKey=b.dataset.k;mark();saveOpts();initAudio();SOUNDS[soundKey].work()});
