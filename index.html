@@ -182,7 +182,7 @@ h1{font:900 22px var(--f-body);margin:0;letter-spacing:.02em}
 </section>
 
 <script>
-const APP_VERSION='v9';
+const APP_VERSION='v10';
 // 開いた時点では音に関することを何もしない（音楽が止まらないように）
 const $=id=>document.getElementById(id);
 const store={get(k){try{return JSON.parse(localStorage.getItem(k))}catch(e){return null}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
@@ -232,7 +232,7 @@ function buildSetup(){
   if('mix' in o)$('optMix').checked=o.mix;
   const saveOpts=()=>store.set('bt.opts',{voice:$('optVoice').checked,half:$('optHalf').checked,mix:$('optMix').checked,sound:soundKey});
   ['optVoice','optHalf'].forEach(id=>$(id).onchange=saveOpts);
-  const mixNote=()=>{$('mixNote').textContent=$('optMix').checked?'音楽を止めずに合図を重ねて鳴らします。この設定がオンのときは、マナーモード（消音）だとタイマーの音が鳴りません。':'タイマーの音を優先します。マナーモードでも鳴りますが、スタートすると音楽アプリは止まります。'};
+  const mixNote=()=>{$('mixNote').textContent=$('optMix').checked?'音楽を止めずに合図を重ねて鳴らします。オンのときは声の読み上げはお休みします（読み上げると音楽が止まるため）。マナーモード（消音）中はタイマーの音が鳴りません。':'タイマーの音を優先します。マナーモードでも鳴りますが、スタートすると音楽アプリは止まります。'};
   $('optMix').onchange=()=>{saveOpts();setSession();mixNote();showAudioState()};mixNote();
   $('sounds').innerHTML=Object.entries(SOUNDS).map(([k,v])=>`<button type="button" role="radio" data-k="${k}">${v.name}</button>`).join('');
   const mark=()=>$('sounds').querySelectorAll('button').forEach(b=>b.setAttribute('aria-checked',b.dataset.k===soundKey));
@@ -345,7 +345,7 @@ const RAW={
 };
 const SOUNDS={};
 Object.keys(RAW).forEach(k=>{SOUNDS[k]={name:RAW[k].name,work:()=>playClip(k+'.work',RAW[k].work),rest:()=>playClip(k+'.rest',RAW[k].rest)}});
-SOUNDS.voice={name:'声のみ',work:()=>say('スタート',true),rest:()=>say('休憩',true)};
+SOUNDS.voice={name:'声のみ',work:()=>mixOn()?SOUNDS.beep.work():say('スタート',true),rest:()=>mixOn()?SOUNDS.beep.rest():say('休憩',true)};
 let soundKey='whistle';
 const SNDRAW={
   tick:()=>tone(1568,0,.09,.45),
@@ -363,7 +363,7 @@ async function renderAll(){try{
   for(const k of Object.keys(RAW)){put(k+'.work',await renderClip(RAW[k].work,k==='bell'?2.6:1.6));put(k+'.rest',await renderClip(RAW[k].rest,k==='bell'?3.2:1.6))}
   for(const k of Object.keys(SNDRAW))put('snd.'+k,await renderClip(SNDRAW[k],1.4));
   clipsReady=true}catch(e){}}
-function say(text,force){if(!force&&!$('optVoice').checked)return;try{const u=new SpeechSynthesisUtterance(text);u.lang='ja-JP';u.rate=1.1;speechSynthesis.cancel();speechSynthesis.speak(u)}catch(e){}}
+function say(text,force){if(mixOn())return;/* 読み上げは音楽を止めてしまうので、音楽と一緒のときは使わない */if(!force&&!$('optVoice').checked)return;try{const u=new SpeechSynthesisUtterance(text);u.lang='ja-JP';u.rate=1.1;speechSynthesis.cancel();speechSynthesis.speak(u)}catch(e){}}
 
 /* run */
 const R={seq:[],i:0,end:0,left:0,paused:false,lastSec:null,half:false,raf:null};
