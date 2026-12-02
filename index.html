@@ -64,11 +64,11 @@ h1{font:900 22px var(--f-body);margin:0;letter-spacing:.02em}
 .opt input{width:22px;height:22px;accent-color:var(--work)}
 .total{display:flex;justify-content:space-between;align-items:baseline;color:var(--muted);font-size:14px;padding-inline:4px}
 .total b{font:700 30px var(--f-num);color:var(--ink);font-variant-numeric:tabular-nums}
-.sndrow{flex-direction:column;align-items:stretch;gap:10px;cursor:default}
+.sndrow{align-items:center;gap:10px;cursor:default}
 .sounds{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
 .sounds button{font:500 14px var(--f-body);color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px 0;cursor:pointer}
 .sounds button[aria-checked="true"]{background:var(--work);border-color:var(--work);color:#fff}
-.try{align-self:flex-start;font:500 14px var(--f-body);color:var(--work);background:none;border:1px solid var(--work);border-radius:999px;padding:7px 14px;cursor:pointer}
+.try{flex:none;white-space:nowrap;align-self:center;font:500 14px var(--f-body);color:var(--work);background:none;border:1px solid var(--work);border-radius:999px;padding:7px 14px;cursor:pointer}
 .mode{display:grid;grid-template-columns:1fr 1fr;background:var(--surface);border:1px solid var(--line);border-radius:999px;padding:4px}
 .mode button{font:700 15px var(--f-body);color:var(--muted);background:none;border:0;border-radius:999px;padding:10px 0;cursor:pointer}
 .mode button[aria-selected="true"]{background:var(--ink);color:var(--bg)}
@@ -130,11 +130,9 @@ h1{font:900 22px var(--f-body);margin:0;letter-spacing:.02em}
   <div class="list" id="list"></div>
   <div class="opts">
     <div class="opt sndrow">
-      <span>スタート・休憩の合図</span>
-      <div class="sounds" id="sounds" role="radiogroup" aria-label="合図の音"></div>
+      <span>スタート・休憩の合図（ブザー）</span>
       <button class="try" id="trySnd" type="button">▶ 試し聞き</button>
     </div>
-    <label class="opt" for="optVoice">読み上げ（準備・ラスト・セット終了など）<input type="checkbox" id="optVoice" checked></label>
     <label class="opt" for="optHalf">ワークの半分で合図<input type="checkbox" id="optHalf"></label>
   </div>
   <div class="total"><span>合計時間</span><b id="total">0:00</b></div>
@@ -149,8 +147,7 @@ h1{font:900 22px var(--f-body);margin:0;letter-spacing:.02em}
     <div class="presets" id="aPresets"></div>
     <div class="opts">
       <div class="opt sndrow">
-        <span>アラームの音</span>
-        <div class="sounds" id="aSounds" role="radiogroup" aria-label="アラームの音"></div>
+        <span>アラームの音（ブザー）</span>
         <button class="try" id="aTry" type="button">▶ 試し聞き</button>
       </div>
     </div>
@@ -182,7 +179,7 @@ h1{font:900 22px var(--f-body);margin:0;letter-spacing:.02em}
 </section>
 
 <script>
-const APP_VERSION='v10';
+const APP_VERSION='v11';
 // 開いた時点では音に関することを何もしない（音楽が止まらないように）
 const $=id=>document.getElementById(id);
 const store={get(k){try{return JSON.parse(localStorage.getItem(k))}catch(e){return null}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
@@ -227,18 +224,13 @@ function buildSetup(){
     ['pointerup','pointerleave','pointercancel'].forEach(ev=>b.addEventListener(ev,()=>{clearTimeout(t1);clearTimeout(t2)}));
     b.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();once()}});
   });
-  const o=store.get('bt.opts')||{};if('voice' in o)$('optVoice').checked=o.voice;if('half' in o)$('optHalf').checked=o.half;
-  if(o.sound&&SOUNDS[o.sound])soundKey=o.sound;
+  const o=store.get('bt.opts')||{};if('half' in o)$('optHalf').checked=o.half;
   if('mix' in o)$('optMix').checked=o.mix;
-  const saveOpts=()=>store.set('bt.opts',{voice:$('optVoice').checked,half:$('optHalf').checked,mix:$('optMix').checked,sound:soundKey});
-  ['optVoice','optHalf'].forEach(id=>$(id).onchange=saveOpts);
-  const mixNote=()=>{$('mixNote').textContent=$('optMix').checked?'音楽を止めずに合図を重ねて鳴らします。オンのときは声の読み上げはお休みします（読み上げると音楽が止まるため）。マナーモード（消音）中はタイマーの音が鳴りません。':'タイマーの音を優先します。マナーモードでも鳴りますが、スタートすると音楽アプリは止まります。'};
+  const saveOpts=()=>store.set('bt.opts',{half:$('optHalf').checked,mix:$('optMix').checked});
+  $('optHalf').onchange=saveOpts;
+  const mixNote=()=>{$('mixNote').textContent=$('optMix').checked?'音楽を止めずに合図を重ねて鳴らします。オンのときは、マナーモード（消音）中はタイマーの音が鳴りません。':'タイマーの音を優先します。マナーモードでも鳴りますが、スタートすると音楽アプリは止まります。'};
   $('optMix').onchange=()=>{saveOpts();setSession();mixNote();showAudioState()};mixNote();
-  $('sounds').innerHTML=Object.entries(SOUNDS).map(([k,v])=>`<button type="button" role="radio" data-k="${k}">${v.name}</button>`).join('');
-  const mark=()=>$('sounds').querySelectorAll('button').forEach(b=>b.setAttribute('aria-checked',b.dataset.k===soundKey));
-  $('sounds').querySelectorAll('button').forEach(b=>b.onclick=()=>{soundKey=b.dataset.k;mark();saveOpts();initAudio();SOUNDS[soundKey].work()});
   $('trySnd').onclick=()=>{initAudio();const S=SOUNDS[soundKey];S.work();setTimeout(()=>S.rest(),1400)};
-  mark();
   $('pReset').onclick=()=>{cfg=Object.assign({},PRESETS[pst.sel].v);save()};
   save();
 }
@@ -345,8 +337,7 @@ const RAW={
 };
 const SOUNDS={};
 Object.keys(RAW).forEach(k=>{SOUNDS[k]={name:RAW[k].name,work:()=>playClip(k+'.work',RAW[k].work),rest:()=>playClip(k+'.rest',RAW[k].rest)}});
-SOUNDS.voice={name:'声のみ',work:()=>mixOn()?SOUNDS.beep.work():say('スタート',true),rest:()=>mixOn()?SOUNDS.beep.rest():say('休憩',true)};
-let soundKey='whistle';
+const soundKey='buzzer';
 const SNDRAW={
   tick:()=>tone(1568,0,.09,.45),
   work:()=>tone(1500,0,.6,.3),
@@ -360,10 +351,10 @@ let clipsStarted=false,clipsPromise=null;
 function prepareClips(){if(!clipsStarted){clipsStarted=true;clipsPromise=renderAll()}return clipsPromise}
 async function renderAll(){try{
   const put=(n,r)=>{CLIPS[n]=r.url;BUFS[n]=r.buf};
-  for(const k of Object.keys(RAW)){put(k+'.work',await renderClip(RAW[k].work,k==='bell'?2.6:1.6));put(k+'.rest',await renderClip(RAW[k].rest,k==='bell'?3.2:1.6))}
+  for(const k of ['buzzer']){put(k+'.work',await renderClip(RAW[k].work,k==='bell'?2.6:1.6));put(k+'.rest',await renderClip(RAW[k].rest,k==='bell'?3.2:1.6))}
   for(const k of Object.keys(SNDRAW))put('snd.'+k,await renderClip(SNDRAW[k],1.4));
   clipsReady=true}catch(e){}}
-function say(text,force){if(mixOn())return;/* 読み上げは音楽を止めてしまうので、音楽と一緒のときは使わない */if(!force&&!$('optVoice').checked)return;try{const u=new SpeechSynthesisUtterance(text);u.lang='ja-JP';u.rate=1.1;speechSynthesis.cancel();speechSynthesis.speak(u)}catch(e){}}
+function say(){} // 声の読み上げは使わない
 
 /* run */
 const R={seq:[],i:0,end:0,left:0,paused:false,lastSec:null,half:false,raf:null};
@@ -442,14 +433,13 @@ document.addEventListener('visibilitychange',()=>{if(document.visibilityState!==
 const A={on:false,total:0,end:0,left:0,paused:false,ringing:false,raf:null,ringT:null,stopT:null};
 const ALM_SOUNDS=Object.keys(SOUNDS).filter(k=>k!=='voice');
 let aCfg=Object.assign({sec:180,sound:'beep'},store.get('bt.alarm')||{});
-if(!ALM_SOUNDS.includes(aCfg.sound))aCfg.sound='beep';
+aCfg.sound='buzzer';
 const pad=n=>String(n).padStart(2,'0');
 const A_PRESETS=[60,180,300,600,900,1800];
 function aSave(){
   store.set('bt.alarm',aCfg);
   $('aMin').textContent=pad(Math.floor(aCfg.sec/60));$('aSec').textContent=pad(aCfg.sec%60);
   $('aPresets').querySelectorAll('button').forEach(b=>b.classList.toggle('on',+b.dataset.s===aCfg.sec));
-  $('aSounds').querySelectorAll('button').forEach(b=>b.setAttribute('aria-checked',b.dataset.k===aCfg.sound));
   $('aGo').disabled=aCfg.sec<=0;
 }
 function aStep(u,d){
@@ -460,8 +450,6 @@ function aStep(u,d){
 function buildAlarm(){
   $('aPresets').innerHTML=A_PRESETS.map(v=>`<button type="button" data-s="${v}">${v/60}分</button>`).join('');
   $('aPresets').querySelectorAll('button').forEach(b=>b.onclick=()=>{aCfg.sec=+b.dataset.s;aSave()});
-  $('aSounds').innerHTML=ALM_SOUNDS.map(k=>`<button type="button" role="radio" data-k="${k}">${SOUNDS[k].name}</button>`).join('');
-  $('aSounds').querySelectorAll('button').forEach(b=>b.onclick=()=>{aCfg.sound=b.dataset.k;aSave();initAudio();SOUNDS[aCfg.sound].work()});
   $('aTry').onclick=()=>{initAudio();ringOnce()};
   document.querySelectorAll('.almcol button').forEach(b=>{
     let t1,t2;const once=()=>aStep(b.dataset.u,+b.dataset.d);
