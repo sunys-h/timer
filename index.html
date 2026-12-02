@@ -82,6 +82,7 @@ h1{font:900 22px var(--f-body);margin:0;letter-spacing:.02em}
 .almcol button{width:72px;height:48px;border-radius:12px;border:1px solid var(--line);background:var(--bg);color:var(--ink);font:700 24px var(--f-body);cursor:pointer;-webkit-user-select:none;user-select:none}
 .almcol button:active{transform:scale(.95)}
 .acolon{font:700 72px/1 var(--f-num);color:var(--muted);padding-bottom:22px}
+.ver{margin:0;text-align:center;font-size:11px;color:var(--muted)}
 .mixnote{margin:0 0 10px;font-size:12px;line-height:1.7;color:var(--muted)}
 .go.alm{background:var(--alarm)}
 .go:disabled{opacity:.4}
@@ -159,6 +160,7 @@ h1{font:900 22px var(--f-body);margin:0;letter-spacing:.02em}
     <label class="opt" for="optMix">音楽アプリと一緒に使う<input type="checkbox" id="optMix" checked></label>
     <p class="mixnote" id="mixNote">音楽を止めずに合図を重ねて鳴らします。この設定がオンのときは、マナーモード（消音）だとタイマーの音が鳴りません。</p>
   </div>
+  <p class="ver" id="ver"></p>
 </section>
 
 <section id="run" hidden>
@@ -180,6 +182,9 @@ h1{font:900 22px var(--f-body);margin:0;letter-spacing:.02em}
 </section>
 
 <script>
+const APP_VERSION='v7';
+(function(){let mix=true;try{const o=JSON.parse(localStorage.getItem('bt.opts'));if(o&&'mix' in o)mix=o.mix}catch(e){}
+  try{if(navigator.audioSession)navigator.audioSession.type=mix?'ambient':'playback'}catch(e){}})();
 const $=id=>document.getElementById(id);
 const store={get(k){try{return JSON.parse(localStorage.getItem(k))}catch(e){return null}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
 
@@ -271,17 +276,19 @@ const CLIPS={},pool=[];let pi=0;
 function mixOn(){const el=document.getElementById('optMix');return el?el.checked:true}
 function setSession(){try{if(navigator.audioSession)navigator.audioSession.type=mixOn()?'ambient':'playback'}catch(e){}}
 function initAudio(){
+  prepareClips();
   setSession();
   if(!pool.length){for(let i=0;i<4;i++){const a=new Audio();a.setAttribute('playsinline','');a.preload='auto';a.src=SILENT;
     try{const p=a.play();if(p&&p.then)p.then(()=>a.pause()).catch(()=>{})}catch(e){}pool.push(a)}}
-  if(!clipsReady){try{ac=ac||new (window.AudioContext||window.webkitAudioContext)();makeOut(ac);if(ac.state==='suspended')ac.resume()}catch(e){}}
+  if(!clipsReady&&!mixOn()){try{ac=ac||new (window.AudioContext||window.webkitAudioContext)();makeOut(ac);if(ac.state==='suspended')ac.resume()}catch(e){}}
 }
 function makeOut(c){if(out&&out.context===c)return;const comp=c.createDynamicsCompressor();comp.threshold.value=-12;comp.knee.value=6;comp.ratio.value=12;comp.attack.value=.002;comp.release.value=.15;
   out=c.createGain();out.gain.value=1.4;out.connect(comp).connect(c.destination)}
 let out=null,clipsReady=false;
 function releaseAudio(){}
-function playClip(name,fallback){
+function playClip(name,fallback,waited){
   const u=CLIPS[name];
+  if(!u&&!waited&&clipsPromise&&!clipsReady){clipsPromise.then(()=>playClip(name,fallback,true));return}
   if(u&&pool.length){const a=pool[pi++%pool.length];
     try{a.pause();a.src=u;a.currentTime=0;const p=a.play();if(p&&p.catch)p.catch(()=>{initAudio();fallback&&fallback()});return}catch(e){}}
   initAudio();fallback&&fallback();
@@ -336,10 +343,12 @@ const SNDRAW={
 };
 const SND={};Object.keys(SNDRAW).forEach(k=>SND[k]=()=>playClip('snd.'+k,SNDRAW[k]));
 // ページを開いたときに全部の音をWAVにしておく
-(async()=>{try{
+let clipsStarted=false,clipsPromise=null;
+function prepareClips(){if(!clipsStarted){clipsStarted=true;clipsPromise=renderAll()}return clipsPromise}
+async function renderAll(){try{
   for(const k of Object.keys(RAW)){CLIPS[k+'.work']=await renderClip(RAW[k].work,k==='bell'?2.6:1.6);CLIPS[k+'.rest']=await renderClip(RAW[k].rest,k==='bell'?3.2:1.6)}
   for(const k of Object.keys(SNDRAW))CLIPS['snd.'+k]=await renderClip(SNDRAW[k],1.4);
-  clipsReady=true}catch(e){}})();
+  clipsReady=true}catch(e){}}
 function say(text,force){if(!force&&!$('optVoice').checked)return;try{const u=new SpeechSynthesisUtterance(text);u.lang='ja-JP';u.rate=1.1;speechSynthesis.cancel();speechSynthesis.speak(u)}catch(e){}}
 
 /* run */
@@ -498,6 +507,8 @@ function setMode(m){
 }
 $('mInt').onclick=()=>setMode('interval');$('mAlm').onclick=()=>setMode('alarm');
 
+$('ver').textContent='バージョン '+APP_VERSION;
+document.addEventListener('pointerdown',()=>{setSession();prepareClips()},{once:true,capture:true});
 buildSetup();buildAlarm();setMode(store.get('bt.mode')==='alarm'?'alarm':'interval');
 if('serviceWorker' in navigator){window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js').catch(()=>{}))}
 </script>
